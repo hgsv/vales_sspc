@@ -29,6 +29,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
   const [roleName, setRoleName] = useState('Usuario');
   const [activeTab, setActiveTab] = useState('vales');
   const [descargandoLineamientos, setDescargandoLineamientos] = useState(false);
+  const [descargandoInstructivos, setDescargandoInstructivos] = useState(false);
   const [loadingUser, setLoadingUser] = useState(true);
 
   useEffect(() => {
@@ -113,11 +114,15 @@ export function Dashboard({ onLogout }: DashboardProps) {
     fetchUserData();
   }, [onLogout]);
 
-  const descargarLineamientos = async () => {
-    setDescargandoLineamientos(true);
+  const descargarArchivoPdf = async (
+    endpoint: string,
+    mensajeError: string,
+    setLoading: React.Dispatch<React.SetStateAction<boolean>>
+  ) => {
+    setLoading(true);
     try {
       const token = localStorage.getItem('auth_token');
-      const response = await fetch(`${API_ENDPOINTS.MAIN}/lineamientos/descargar`, {
+      const response = await fetch(`${API_ENDPOINTS.MAIN}${endpoint}`, {
         method: 'GET',
         headers: {
           Authorization: `Bearer ${token}`,
@@ -127,7 +132,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.message || 'Error al cargar el archivo de lineamientos.');
+        throw new Error(errorData.message || mensajeError);
       }
 
       const blob = await response.blob();
@@ -139,14 +144,27 @@ export function Dashboard({ onLogout }: DashboardProps) {
       setTimeout(() => {
         window.URL.revokeObjectURL(url);
       }, 10000);
-
     } catch (error) {
       console.error('Error:', error);
       alert(error instanceof Error ? error.message : 'No se pudo abrir el archivo.');
     } finally {
-      setDescargandoLineamientos(false);
+      setLoading(false);
     }
   };
+
+  const descargarLineamientos = () =>
+    descargarArchivoPdf(
+      '/lineamientos/descargar',
+      'Error al cargar el archivo de lineamientos.',
+      setDescargandoLineamientos
+    );
+
+  const descargarInstructivos = () =>
+    descargarArchivoPdf(
+      '/instructivos/descargar',
+      'Error al cargar el archivo de instructivos.',
+      setDescargandoInstructivos
+    );
 
   const fullName =
     `${user.firstName} ${user.lastName} ${user.middleName}`.trim();
@@ -196,7 +214,6 @@ export function Dashboard({ onLogout }: DashboardProps) {
               </button>
             )}
 
-            {/* Restringido únicamente para Administradores (idType === 1) */}
             {user.idType === 1 && (
               <button
                 className={`${styles.navItem} ${activeTab === 'tarjetas' ? styles.active : ''}`}
@@ -235,7 +252,7 @@ export function Dashboard({ onLogout }: DashboardProps) {
         <header className={styles.topHeader}>
           <h1>HOLA, {loadingUser ? '...' : user.firstName}</h1>
 
-          <div className={styles.headerBadges} style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div className={styles.headerBadges} style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
             {user.unidad && (
               <span className={styles.unitBadge}>Unidad: {user.unidad}</span>
             )}
@@ -262,6 +279,28 @@ export function Dashboard({ onLogout }: DashboardProps) {
               }}
             >
               {descargandoLineamientos ? 'Descargando...' : 'Consultar Lineamientos'}
+            </button>
+
+            <button
+              type="button"
+              onClick={descargarInstructivos}
+              disabled={descargandoInstructivos}
+              style={{
+                backgroundColor: '#1d6fa5',
+                color: '#ffffff',
+                border: 'none',
+                padding: '8px 14px',
+                borderRadius: '20px',
+                fontSize: '18px',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '5px',
+                boxShadow: '0 2px 4px rgba(0,0,0,0.1)',
+                transition: 'background-color 0.2s',
+              }}
+            >
+              {descargandoInstructivos ? 'Descargando...' : 'Consultar Instructivos'}
             </button>
           </div>
         </header>
