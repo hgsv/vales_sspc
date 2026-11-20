@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import * as XLSX from 'xlsx';
 import './Cards.css';
 import { API_ENDPOINTS, apiUrl } from '../../config/api';
 
@@ -25,7 +26,6 @@ export function CardsView() {
   const [mensaje, setMensaje] = useState<{ tipo: 'success' | 'error'; texto: string } | null>(null);
   const [previewData, setPreviewData] = useState<TarjetaRow[]>([]);
 
-  // Estados para la consulta por años
   const [aniosDisponibles, setAniolsDisponibles] = useState<number[]>([]);
   const [anioSeleccionado, setAnioSeleccionado] = useState<string>(String(new Date().getFullYear()));
   const [tarjetasConsultadas, setTarjetasConsultadas] = useState<TarjetaDetalle[]>([]);
@@ -46,7 +46,7 @@ export function CardsView() {
 
     const token = localStorage.getItem('auth_token');
     const formData = new FormData();
-    formData.append('file', file); 
+    formData.append('file', file);
 
     setLoading(true);
     setMensaje(null);
@@ -71,7 +71,6 @@ export function CardsView() {
       if (data.tarjetas) {
         setPreviewData(data.tarjetas);
       }
-      // Actualizar la consulta del año actual
       fetchTarjetasPorAnio(anioSeleccionado);
     } catch (error: any) {
       setMensaje({ tipo: 'error', texto: error.message || 'Error de conexión con el servidor.' });
@@ -108,7 +107,6 @@ export function CardsView() {
   };
 
   useEffect(() => {
-    // Generar una lista de años recientes (por ejemplo, desde 2024 hasta el año actual)
     const anioActual = new Date().getFullYear();
     const lista = [];
     for (let y = anioActual; y >= 2024; y--) {
@@ -124,6 +122,43 @@ export function CardsView() {
     fetchTarjetasPorAnio(nuevoAnio);
   };
 
+  const handleDescargarExcel = () => {
+    if (tarjetasConsultadas.length === 0) {
+      setMensaje({ tipo: 'error', texto: 'No hay registros disponibles para exportar.' });
+      return;
+    }
+
+    const datosParaExcel = tarjetasConsultadas.map((item, index) => ({
+      '#': index + 1,
+      'Cuenta': item.cuenta,
+      'Folio': item.folioCard || 'N/A',
+      'Núm. Empleado': item.NUMEMPLEADO || '—',
+      'Nombre Completo': item.NOMBRECOMPLETO || '—',
+      'Estatus': item.status || 'Registrada',
+      'Fecha Registro': item.CREATED_AT
+        ? new Date(item.CREATED_AT).toLocaleDateString('es-MX')
+        : '—',
+      'Observaciones': item.observaciones || ''
+    }));
+
+    const worksheet = XLSX.utils.json_to_sheet(datosParaExcel);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, `Tarjetas_${anioSeleccionado}`);
+
+    worksheet['!cols'] = [
+      { wch: 5 },
+      { wch: 20 },
+      { wch: 18 },
+      { wch: 15 },
+      { wch: 32 },
+      { wch: 15 },
+      { wch: 16 },
+      { wch: 25 },
+    ];
+
+    XLSX.writeFile(workbook, `Reporte_Tarjetas_${anioSeleccionado}.xlsx`);
+  };
+
   return (
     <div className="cards-container">
       <div className="cards-header">
@@ -136,23 +171,22 @@ export function CardsView() {
         </div>
       )}
 
-      {/* Sección de Carga */}
       <div className="cards-card">
         <form onSubmit={handleSubmit} className="cards-upload-zone">
           <div>
             <span className="cards-section-title">Seleccionar Archivo Excel (.xlsx, .xls)</span>
-            <input 
-              type="file" 
-              accept=".xlsx, .xls" 
-              onChange={handleFileChange} 
+            <input
+              type="file"
+              accept=".xlsx, .xls"
+              onChange={handleFileChange}
               className="cards-file-input"
             />
           </div>
 
           <div className="cards-actions">
-            <button 
-              type="submit" 
-              className="btn-primary" 
+            <button
+              type="submit"
+              className="btn-primary"
               disabled={loading || !file}
             >
               {loading ? 'Procesando...' : 'Cargar y Registrar Tarjetas'}
@@ -161,11 +195,10 @@ export function CardsView() {
         </form>
       </div>
 
-      {/* Sección de Consulta por Años */}
       <div className="cards-card" style={{ marginTop: '20px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '15px' }}>
           <h3 className="cards-section-title" style={{ margin: 0 }}>Consultar Tarjetas Registradas por Año</h3>
-          
+
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <label htmlFor="select-anio" style={{ fontWeight: 500, fontSize: '14px' }}>Año:</label>
             <select
@@ -181,11 +214,20 @@ export function CardsView() {
                 </option>
               ))}
             </select>
+
+            <button
+              type="button"
+              onClick={handleDescargarExcel}
+              className="btn-primary"
+              disabled={loadingConsulta || tarjetasConsultadas.length === 0}
+              style={{ backgroundColor: '#16a34a', borderColor: '#16a34a' }}
+            >
+              Descargar Excel
+            </button>
           </div>
         </div>
       </div>
 
-      {/* Tabla de Resultados de la Consulta */}
       <div className="cards-table-card">
         <div className="cards-table-header">
           <h3>Tarjetas del Año {anioSeleccionado} ({tarjetasConsultadas.length})</h3>

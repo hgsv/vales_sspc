@@ -17,6 +17,8 @@ interface Documento {
   idtypedocument?: number | string;
   idRegister?: number | string;
   status?: number | string;
+  observacion?: string | null;
+  OBSERVACION?: string | null;
   url?: string;
 }
 
@@ -28,6 +30,9 @@ interface TypeDocument {
   NAMETYPE?: string;
   nametype?: string;
 }
+
+const MAX_FILE_SIZE_MB = 4;
+const MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024;
 
 export function SeccionDocumentosAnexos({ idRegister, idType }: SeccionDocumentosAnexosProps) {
   const [documentos, setDocumentos] = useState<Documento[]>([]);
@@ -50,6 +55,9 @@ export function SeccionDocumentosAnexos({ idRegister, idType }: SeccionDocumento
   const obtenerIdTipoDeDoc = (doc: Documento) =>
     Number(doc.idTypeDocument ?? doc.IDTYPEDOCUMENT ?? doc.idtypedocument ?? 0);
 
+  const obtenerObservacionDoc = (doc: Documento) =>
+    String(doc.observacion ?? doc.OBSERVACION ?? '').trim();
+
   const cargarDatos = useCallback(async () => {
     setLoading(true);
     try {
@@ -61,7 +69,7 @@ export function SeccionDocumentosAnexos({ idRegister, idType }: SeccionDocumento
       if (resTipos.ok && dataTipos.status) {
         listaTipos = dataTipos.data || [];
         setTiposDocumento(listaTipos);
-        
+
         if (listaTipos.length > 0 && !idTypeDocumentSelected) {
           setIdTypeDocumentSelected(obtenerIdTipoCatalogo(listaTipos[0]));
         }
@@ -88,9 +96,53 @@ export function SeccionDocumentosAnexos({ idRegister, idType }: SeccionDocumento
     void cargarDatos();
   }, [cargarDatos]);
 
+  const validarArchivoPdf = (file: File): boolean => {
+    const esPdf =
+      file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    if (!esPdf) {
+      Swal.fire({
+        icon: 'error',
+        title: 'Formato no permitido',
+        text: 'Solo se permiten archivos en formato PDF.',
+        confirmButtonColor: '#800020',
+      });
+      return false;
+    }
+
+    if (file.size > MAX_FILE_SIZE_BYTES) {
+      Swal.fire({
+        icon: 'error',
+        title: 'Archivo demasiado pesado',
+        text: `El archivo excede el tamaño máximo permitido de ${MAX_FILE_SIZE_MB} MB.`,
+        confirmButtonColor: '#800020',
+      });
+      return false;
+    }
+
+    return true;
+  };
+
+  const handleSeleccionarArchivo = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const archivo = e.target.files?.[0] || null;
+    e.target.value = '';
+    if (!archivo) return;
+
+    if (!validarArchivoPdf(archivo)) {
+      setSelectedFile(null);
+      return;
+    }
+
+    setSelectedFile(archivo);
+  };
+
   const handleSubirDocumento = async () => {
     if (!selectedFile) return;
-    
+
+    if (!validarArchivoPdf(selectedFile)) {
+      setSelectedFile(null);
+      return;
+    }
+
     const idTipoInt = Number(idTypeDocumentSelected);
     if (!idTypeDocumentSelected || !Number.isInteger(idTipoInt) || idTipoInt <= 0) {
       alert('Por favor selecciona una clasificación válida.');
@@ -155,14 +207,13 @@ export function SeccionDocumentosAnexos({ idRegister, idType }: SeccionDocumento
       const blob = await response.blob();
       const contentType = response.headers.get('content-type') || 'application/pdf';
       const fileBlob = new Blob([blob], { type: contentType });
-      
+
       const blobUrl = window.URL.createObjectURL(fileBlob);
       window.open(blobUrl, '_blank');
 
       setTimeout(() => {
         window.URL.revokeObjectURL(blobUrl);
       }, 15000);
-
     } catch (error) {
       console.error('Error al visualizar:', error);
       alert('Ocurrió un error al intentar abrir el documento.');
@@ -172,6 +223,34 @@ export function SeccionDocumentosAnexos({ idRegister, idType }: SeccionDocumento
   };
 
   const handleCambiarEstatusDocumento = async (idDocument: number | string, nuevoStatus: number) => {
+    let observacion: string | null = null;
+
+    if (nuevoStatus === 0) {
+      const result = await Swal.fire({
+        title: 'Motivo de rechazo',
+        text: 'Escribe la observación por la cual se rechaza este documento:',
+        input: 'textarea',
+        inputPlaceholder: 'Ingresa la observación...',
+        inputAttributes: {
+          maxlength: '1000',
+          'aria-label': 'Motivo de rechazo',
+        },
+        showCancelButton: true,
+        confirmButtonText: 'Rechazar documento',
+        cancelButtonText: 'Cancelar',
+        confirmButtonColor: '#ca8a04',
+        inputValidator: (value) => {
+          if (!value || !value.trim()) {
+            return 'Debes ingresar una observación para rechazar el documento.';
+          }
+          return null;
+        },
+      });
+
+      if (!result.isConfirmed) return;
+      observacion = String(result.value).trim();
+    }
+
     setProcesandoId(idDocument);
     try {
       const res = await fetch(`${API_ENDPOINTS.MAIN}/admin/documentos/${idDocument}/estatus`, {
@@ -181,15 +260,28 @@ export function SeccionDocumentosAnexos({ idRegister, idType }: SeccionDocumento
           Authorization: `Bearer ${token}`,
           Accept: 'application/json',
         },
-        body: JSON.stringify({ status: nuevoStatus }),
+        body: JSON.stringify({
+          status: nuevoStatus,
+          observacion,
+        }),
       });
       const data = await res.json();
       if (res.ok && data.status) {
+        const obsGuardada =
+          nuevoStatus === 0
+            ? (data.data?.OBSERVACION ?? data.data?.observacion ?? observacion)
+            : null;
+
         setDocumentos((prev) =>
           prev.map((d) => {
             const currentId = String(d.idDocument ?? d.iddocument ?? d.IDDOCUMENT);
             if (currentId === String(idDocument)) {
-              return { ...d, status: nuevoStatus };
+              return {
+                ...d,
+                status: nuevoStatus,
+                observacion: obsGuardada,
+                OBSERVACION: obsGuardada,
+              };
             }
             return d;
           })
@@ -227,7 +319,9 @@ export function SeccionDocumentosAnexos({ idRegister, idType }: SeccionDocumento
       });
       const data = await res.json();
       if (res.ok && data.status) {
-        setDocumentos((prev) => prev.filter((d) => String(d.idDocument ?? d.iddocument ?? d.IDDOCUMENT) !== String(idDocument)));
+        setDocumentos((prev) =>
+          prev.filter((d) => String(d.idDocument ?? d.iddocument ?? d.IDDOCUMENT) !== String(idDocument))
+        );
       } else {
         alert(data.message || 'No se pudo eliminar el documento.');
       }
@@ -236,77 +330,118 @@ export function SeccionDocumentosAnexos({ idRegister, idType }: SeccionDocumento
     }
   };
 
-  const obtenerNombreTipoPorId = (idType: number) => {
-    const tipo = tiposDocumento.find((t) => Number(obtenerIdTipoCatalogo(t)) === Number(idType));
-    return tipo ? obtenerNombreTipoCatalogo(tipo) : `Tipo #${idType}`;
+  const obtenerNombreTipoPorId = (idTypeDoc: number) => {
+    const tipo = tiposDocumento.find((t) => Number(obtenerIdTipoCatalogo(t)) === Number(idTypeDoc));
+    return tipo ? obtenerNombreTipoCatalogo(tipo) : `Tipo #${idTypeDoc}`;
   };
 
-  const todosAceptados = documentos.length > 0 && documentos.every((doc) => Number(doc.status ?? 0) === 1);
+  const todosAceptados =
+    documentos.length > 0 && documentos.every((doc) => Number(doc.status ?? 0) === 1);
 
   return (
     <div className="gestor-card" style={{ marginTop: '15px' }}>
       <h3>Documentos Anexos y Clasificación</h3>
 
       {!todosAceptados ? (
-        <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '15px' }}>
-          <select
-            value={idTypeDocumentSelected}
-            onChange={(e) => setIdTypeDocumentSelected(e.target.value)}
-            className="gestor-text-input"
-            style={{ maxWidth: '220px' }}
-          >
-            {tiposDocumento.map((tipo, idx) => {
-              const idVal = obtenerIdTipoCatalogo(tipo);
-              const nombreVal = obtenerNombreTipoCatalogo(tipo);
-              return (
-                <option key={idVal || idx} value={idVal}>
-                  {nombreVal}
-                </option>
-              );
-            })}
-          </select>
+        <div style={{ marginBottom: '15px' }}>
+          <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <select
+              value={idTypeDocumentSelected}
+              onChange={(e) => setIdTypeDocumentSelected(e.target.value)}
+              className="gestor-text-input"
+              style={{ maxWidth: '220px' }}
+            >
+              {tiposDocumento.map((tipo, idx) => {
+                const idVal = obtenerIdTipoCatalogo(tipo);
+                const nombreVal = obtenerNombreTipoCatalogo(tipo);
+                return (
+                  <option key={idVal || idx} value={idVal}>
+                    {nombreVal}
+                  </option>
+                );
+              })}
+            </select>
 
-          <input
-            type="file"
-            id={`input-file-${idRegister}`}
-            accept=".pdf,.png,.jpg,.jpeg,.doc,.docx"
-            onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
-            style={{ display: 'none' }}
-          />
+            <input
+              type="file"
+              id={`input-file-${idRegister}`}
+              accept=".pdf,application/pdf"
+              onChange={handleSeleccionarArchivo}
+              style={{ display: 'none' }}
+            />
 
-          <label
-            htmlFor={`input-file-${idRegister}`}
-            className="btn-primary"
-            style={{ cursor: 'pointer', backgroundColor: '#0284c7', margin: 0, padding: '8px 14px' }}
-          >
-            📁 Seleccionar Archivo
-          </label>
+            <label
+              htmlFor={`input-file-${idRegister}`}
+              className="btn-primary"
+              style={{ cursor: 'pointer', backgroundColor: '#0284c7', margin: 0, padding: '8px 14px' }}
+            >
+              📁 Seleccionar Archivo
+            </label>
 
-          {selectedFile && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: '#f3f4f6', padding: '6px 10px', borderRadius: '6px' }}>
-              <span style={{ fontSize: '13px', fontWeight: 500 }}>{selectedFile.name}</span>
-              <button
-                type="button"
-                onClick={handleSubirDocumento}
-                disabled={subiendo}
-                className="btn-primary"
-                style={{ backgroundColor: '#16a34a', border: 'none', padding: '4px 10px', fontSize: '12px' }}
+            {selectedFile && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  background: '#f3f4f6',
+                  padding: '6px 10px',
+                  borderRadius: '6px',
+                }}
               >
-                {subiendo ? 'Guardando...' : '✅ Subir Anexo'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedFile(null)}
-                style={{ backgroundColor: '#ef4444', color: '#fff', border: 'none', borderRadius: '4px', padding: '4px 8px', cursor: 'pointer', fontSize: '12px' }}
-                title="Cancelar"
-              >
-                🗑️ Cancelar
-              </button>
-            </div>
-          )}
+                <span style={{ fontSize: '13px', fontWeight: 500 }}>{selectedFile.name}</span>
+                <button
+                  type="button"
+                  onClick={handleSubirDocumento}
+                  disabled={subiendo}
+                  className="btn-primary"
+                  style={{ backgroundColor: '#16a34a', border: 'none', padding: '4px 10px', fontSize: '12px' }}
+                >
+                  {subiendo ? 'Guardando...' : '✅ Subir Anexo'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedFile(null)}
+                  style={{
+                    backgroundColor: '#ef4444',
+                    color: '#fff',
+                    border: 'none',
+                    borderRadius: '4px',
+                    padding: '4px 8px',
+                    cursor: 'pointer',
+                    fontSize: '12px',
+                  }}
+                  title="Cancelar"
+                >
+                  🗑️ Cancelar
+                </button>
+              </div>
+            )}
+          </div>
+
+          <p
+            style={{
+              margin: '6px 0 0 0',
+              color: '#dc2626',
+              fontSize: '12px',
+              fontWeight: 600,
+            }}
+          >
+            * Nota: Solo se permiten archivos en formato PDF y de 4 MB como máximo.
+          </p>
         </div>
       ) : (
-        <div style={{ marginBottom: '15px', padding: '10px', backgroundColor: '#dcfce7', color: '#166534', borderRadius: '6px', fontSize: '13px', fontWeight: 'bold' }}>
+        <div
+          style={{
+            marginBottom: '15px',
+            padding: '10px',
+            backgroundColor: '#dcfce7',
+            color: '#166534',
+            borderRadius: '6px',
+            fontSize: '13px',
+            fontWeight: 'bold',
+          }}
+        >
           ✅ Todos los documentos anexos han sido aceptados. Ya no es posible cargar más archivos.
         </div>
       )}
@@ -321,6 +456,7 @@ export function SeccionDocumentosAnexos({ idRegister, idType }: SeccionDocumento
             const statusDoc = Number(doc.status ?? 0);
             const esAceptado = statusDoc === 1;
             const estaAbriendo = visualizandoId === docId;
+            const observacionTexto = obtenerObservacionDoc(doc);
 
             return (
               <div
@@ -337,41 +473,49 @@ export function SeccionDocumentosAnexos({ idRegister, idType }: SeccionDocumento
                   gap: '10px',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                  <span style={{ fontWeight: 'bold', color: '#374151' }}>
-                    [{obtenerNombreTipoPorId(idTipoDoc)}]
-                  </span>
-                  
-                  <button
-                    type="button"
-                    onClick={() => handleVisualizarDocumento(doc.url, docId)}
-                    disabled={estaAbriendo}
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      color: '#0284c7',
-                      textDecoration: 'underline',
-                      cursor: 'pointer',
-                      padding: 0,
-                      font: 'inherit',
-                      fontWeight: 500,
-                    }}
-                  >
-                    {estaAbriendo ? 'Cargando...' : 'Visualizar Archivo'}
-                  </button>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                    <span style={{ fontWeight: 'bold', color: '#374151' }}>
+                      [{obtenerNombreTipoPorId(idTipoDoc)}]
+                    </span>
 
-                  <span
-                    style={{
-                      padding: '2px 8px',
-                      borderRadius: '4px',
-                      fontSize: '11px',
-                      fontWeight: 'bold',
-                      backgroundColor: esAceptado ? '#dcfce7' : '#fee2e2',
-                      color: esAceptado ? '#166534' : '#991b1b',
-                    }}
-                  >
-                    {esAceptado ? 'Aceptado (1)' : 'Pendiente / No aceptado (0)'}
-                  </span>
+                    <button
+                      type="button"
+                      onClick={() => handleVisualizarDocumento(doc.url, docId)}
+                      disabled={estaAbriendo}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        color: '#0284c7',
+                        textDecoration: 'underline',
+                        cursor: 'pointer',
+                        padding: 0,
+                        font: 'inherit',
+                        fontWeight: 500,
+                      }}
+                    >
+                      {estaAbriendo ? 'Cargando...' : 'Visualizar Archivo'}
+                    </button>
+
+                    <span
+                      style={{
+                        padding: '2px 8px',
+                        borderRadius: '4px',
+                        fontSize: '11px',
+                        fontWeight: 'bold',
+                        backgroundColor: esAceptado ? '#dcfce7' : '#fee2e2',
+                        color: esAceptado ? '#166534' : '#991b1b',
+                      }}
+                    >
+                      {esAceptado ? 'Aceptado (1)' : 'Pendiente / No aceptado (0)'}
+                    </span>
+                  </div>
+
+                  {!esAceptado && observacionTexto && (
+                    <span style={{ fontSize: '12px', color: '#991b1b' }}>
+                      <strong>Observación:</strong> {observacionTexto}
+                    </span>
+                  )}
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -397,7 +541,7 @@ export function SeccionDocumentosAnexos({ idRegister, idType }: SeccionDocumento
                       <button
                         type="button"
                         onClick={() => handleCambiarEstatusDocumento(docId, 0)}
-                        disabled={procesandoId === docId || !esAceptado}
+                        disabled={procesandoId === docId || (!esAceptado && Boolean(observacionTexto))}
                         style={{
                           backgroundColor: '#ca8a04',
                           color: '#fff',
@@ -418,7 +562,16 @@ export function SeccionDocumentosAnexos({ idRegister, idType }: SeccionDocumento
                     <button
                       type="button"
                       onClick={() => handleEliminarDocumento(docId)}
-                      style={{ backgroundColor: '#dc2626', color: '#fff', border: 'none', borderRadius: '4px', padding: '4px 8px', cursor: 'pointer', fontSize: '11px', fontWeight: 'bold' }}
+                      style={{
+                        backgroundColor: '#dc2626',
+                        color: '#fff',
+                        border: 'none',
+                        borderRadius: '4px',
+                        padding: '4px 8px',
+                        cursor: 'pointer',
+                        fontSize: '11px',
+                        fontWeight: 'bold',
+                      }}
                     >
                       🗑️ Eliminar
                     </button>
