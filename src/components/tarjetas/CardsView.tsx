@@ -193,6 +193,34 @@ export function CardsView() {
             </button>
           </div>
         </form>
+
+        {previewData.length > 0 && (
+          <div style={{ marginTop: '16px' }}>
+            <h4 className="cards-section-title" style={{ marginBottom: '8px' }}>
+              Últimas tarjetas procesadas ({previewData.length})
+            </h4>
+            <div className="cards-table-wrapper">
+              <table className="cards-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Cuenta</th>
+                    <th>Folio</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {previewData.map((row, idx) => (
+                    <tr key={`${row.cuenta}-${row.folioCard}-${idx}`} className={idx % 2 === 0 ? 'cards-tr-even' : 'cards-tr-odd'}>
+                      <td className="cards-td">{idx + 1}</td>
+                      <td className="cards-td cards-mono">{row.cuenta}</td>
+                      <td className="cards-td cards-mono">{row.folioCard || 'N/A'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="cards-card" style={{ marginTop: '20px' }}>
