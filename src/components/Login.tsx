@@ -195,11 +195,6 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                                 />
                             </div>
                         </div>
-
-                        <a href="#recuperar" className={styles.forgotPassword}>
-                            ¿Olvidaste tu contraseña?
-                        </a>
-
                         <button type="submit" className={styles.submitButton} disabled={loading}>
                             {loading ? 'Ingresando...' : 'Ingresar'}
                         </button>
