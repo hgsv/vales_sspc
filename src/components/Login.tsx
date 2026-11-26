@@ -150,7 +150,7 @@ export const Login: React.FC<LoginProps> = ({ onLoginSuccess }) => {
                     <p className={styles.subtitle}>
                         {mustChangePasswordView
                             ? 'Por seguridad debes cambiar tu contraseña inicial'
-                            : 'Sistema de Medida de fin de año'}
+                            : 'Sistema de Medida de Fin de Año 2026'}
                     </p>
                 </div>
 
