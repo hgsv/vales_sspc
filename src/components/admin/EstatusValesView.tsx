@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Swal from 'sweetalert2';
 import { API_ENDPOINTS, apiUrl } from '../../config/api';
 import '../gestor/GestorView.css';
@@ -7,8 +7,17 @@ import { SeccionDocumentosAnexos } from './SeccionDocumentosAnexos';
 
 interface Documento {
   idDocument?: number | string;
-  document: string;
-  status?: number | null;
+  iddocument?: number | string;
+  IDDOCUMENT?: number | string;
+  document?: string;
+  idTypeDocument?: number | string;
+  IDTYPEDOCUMENT?: number | string;
+  idtypedocument?: number | string;
+  idRegister?: number | string;
+  status?: number | string | null;
+  observacion?: string | null;
+  OBSERVACION?: string | null;
+  url?: string;
   [key: string]: any;
 }
 
@@ -78,8 +87,80 @@ type CampoFiltro =
   | 'estatus'
   | 'fechaEntrega';
 
+const obtenerPorcentajeRegistro = (
+  documentos: Documento[],
+  estatusActual: number
+): number => {
+  const tieneArchivosCargados = documentos.length > 0;
+  const todosValidados =
+    tieneArchivosCargados &&
+    documentos.every((doc) => Number(doc.status ?? 0) === 1);
+  const tarjetaEntregada = estatusActual === 2;
+
+  if (tarjetaEntregada && todosValidados) {
+    return 100;
+  }
+
+  if (tieneArchivosCargados) {
+    return 50;
+  }
+
+  return 0;
+};
+
+function BarraPorcentaje({ porcentaje }: { porcentaje: number }) {
+  const valorSeguro = Math.max(0, Math.min(100, porcentaje));
+  const colorBarra =
+    valorSeguro === 100
+      ? '#16a34a'
+      : valorSeguro >= 50
+        ? '#0284c7'
+        : '#d97706';
+
+  return (
+    <div style={{ minWidth: '110px' }}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          fontSize: '11px',
+          fontWeight: 600,
+          marginBottom: '4px',
+        }}
+      >
+        <span>{valorSeguro}%</span>
+      </div>
+      <div
+        role="progressbar"
+        aria-valuenow={valorSeguro}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        style={{
+          width: '100%',
+          height: '8px',
+          backgroundColor: '#e5e7eb',
+          borderRadius: '999px',
+          overflow: 'hidden',
+        }}
+      >
+        <div
+          style={{
+            width: `${valorSeguro}%`,
+            height: '100%',
+            backgroundColor: colorBarra,
+            transition: 'width 0.25s ease',
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
 export function EstatusValesView({ idType }: { idType?: number | null }) {
   const [registros, setRegistros] = useState<RegistroVale[]>([]);
+  const [documentosPorRegistro, setDocumentosPorRegistro] = useState<
+    Record<string, Documento[]>
+  >({});
   const [loading, setLoading] = useState(false);
   const [filtroEstatus, setFiltroEstatus] = useState('todos');
 
@@ -184,6 +265,46 @@ export function EstatusValesView({ idType }: { idType?: number | null }) {
   const obtenerImporte = (reg: RegistroVale) =>
     reg.importe ?? reg.IMPORTE ?? reg.Importe ?? '';
 
+  const handleDocumentosChange = useCallback(
+    (idReg: number | string, docs: Documento[]) => {
+      setDocumentosPorRegistro((prev) => ({
+        ...prev,
+        [String(idReg)]: docs,
+      }));
+    },
+    []
+  );
+
+  const cargarDocumentosDeIds = useCallback(async (ids: string[]) => {
+    if (ids.length === 0) return;
+    const token = localStorage.getItem('auth_token');
+
+    await Promise.all(
+      ids.map(async (id) => {
+        try {
+          const res = await fetch(
+            `${API_ENDPOINTS.MAIN}/gestor/documentos/registro/${encodeURIComponent(id)}`,
+            {
+              headers: {
+                Authorization: `Bearer ${token}`,
+                Accept: 'application/json',
+              },
+            }
+          );
+          const data = await res.json();
+          if (res.ok && data.status) {
+            setDocumentosPorRegistro((prev) => ({
+              ...prev,
+              [id]: Array.isArray(data.data) ? data.data : [],
+            }));
+          }
+        } catch (err) {
+          console.error(`Error al consultar documentos del registro ${id}:`, err);
+        }
+      })
+    );
+  }, []);
+
   const fetchRegistros = async () => {
     setLoading(true);
     const token = localStorage.getItem('auth_token');
@@ -209,12 +330,21 @@ export function EstatusValesView({ idType }: { idType?: number | null }) {
         );
       }
 
-      const listaRegistros =
+      const listaRegistros: RegistroVale[] =
         data.data || data.registros || (Array.isArray(data) ? data : []);
 
       setRegistros(listaRegistros);
       setSeleccionadosIds(new Set());
       setPagina(1);
+
+      const docsIniciales: Record<string, Documento[]> = {};
+      listaRegistros.forEach((reg) => {
+        const id = obtenerId(reg);
+        if (id !== undefined && id !== null && Array.isArray(reg.documentos)) {
+          docsIniciales[String(id)] = reg.documentos;
+        }
+      });
+      setDocumentosPorRegistro(docsIniciales);
     } catch (error) {
       console.error('Error al obtener registros de vales:', error);
       setRegistros([]);
@@ -609,6 +739,12 @@ export function EstatusValesView({ idType }: { idType?: number | null }) {
     .filter((id): id is number | string => id !== undefined && id !== null)
     .map((id) => String(id));
 
+  useEffect(() => {
+    if (idsPaginaActual.length > 0) {
+      void cargarDocumentosDeIds(idsPaginaActual);
+    }
+  }, [pagina, porPagina, registros, cargarDocumentosDeIds]);
+
   const todosPaginaSeleccionados =
     idsPaginaActual.length > 0 &&
     idsPaginaActual.every((id) => seleccionadosIds.has(id));
@@ -875,6 +1011,7 @@ export function EstatusValesView({ idType }: { idType?: number | null }) {
                   <th>Pensiones</th>
                   <th>Importe</th>
                   <th style={{ textAlign: 'center' }}>Estatus Actual</th>
+                  <th style={{ textAlign: 'center' }}>Avance</th>
                   <th style={{ textAlign: 'center' }}>Fecha Entrega</th>
                   <th style={{ textAlign: 'center' }}>Descargar formatos</th>
                   <th style={{ textAlign: 'center' }}>Asignar Estatus</th>
@@ -992,6 +1129,8 @@ export function EstatusValesView({ idType }: { idType?: number | null }) {
                     </select>
                   </th>
 
+                  <th></th>
+
                   <th>
                     <input
                       style={inputFiltroStyle}
@@ -1031,10 +1170,15 @@ export function EstatusValesView({ idType }: { idType?: number | null }) {
                         })
                       : importeRaw || '-';
 
-                  const documentosAsociados = reg.documentos || [];
-                  const todosArchivosValidados =
-                    documentosAsociados.length > 0 &&
-                    documentosAsociados.every((doc) => Number(doc.status) === 1);
+                  const documentosAsociados =
+                    idRegister !== undefined && idRegister !== null
+                      ? documentosPorRegistro[String(idRegister)] ?? reg.documentos ?? []
+                      : reg.documentos ?? [];
+
+                  const porcentaje = obtenerPorcentajeRegistro(
+                    documentosAsociados,
+                    estatusActual
+                  );
 
                   const colorEstatus =
                     estatusActual === 2
@@ -1089,6 +1233,10 @@ export function EstatusValesView({ idType }: { idType?: number | null }) {
                         </span>
                       </td>
 
+                      <td className="gestor-td-center">
+                        <BarraPorcentaje porcentaje={porcentaje} />
+                      </td>
+
                       <td className="gestor-td-center" style={{ fontSize: '12px' }}>
                         {fechaEntregaFormateada}
                       </td>
@@ -1124,11 +1272,7 @@ export function EstatusValesView({ idType }: { idType?: number | null }) {
                               void handleCambiarEstatus(idRegister, Number(e.target.value));
                             }
                           }}
-                          disabled={
-                            idRegister === undefined ||
-                            idRegister === null ||
-                            todosArchivosValidados
-                          }
+                          disabled={idRegister === undefined || idRegister === null}
                         >
                           <option value="" disabled>
                             Selecciona estatus
@@ -1169,7 +1313,7 @@ export function EstatusValesView({ idType }: { idType?: number | null }) {
                   <tr>
                     <td
                       colSpan={
-                        11 +
+                        12 +
                         (idType !== 3 ? 1 : 0) +
                         (idType === 1 ? 1 : 0) +
                         1
@@ -1282,7 +1426,11 @@ export function EstatusValesView({ idType }: { idType?: number | null }) {
               </button>
             </div>
 
-            <SeccionDocumentosAnexos idRegister={modalDocsRegisterId} />
+            <SeccionDocumentosAnexos
+              idRegister={modalDocsRegisterId}
+              idType={idType}
+              onDocumentosChange={handleDocumentosChange}
+            />
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '20px' }}>
               <button

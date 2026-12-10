@@ -5,6 +5,7 @@ import Swal from 'sweetalert2';
 interface SeccionDocumentosAnexosProps {
   idRegister: number | string;
   idType?: number | null;
+  onDocumentosChange?: (idRegister: number | string, docs: Documento[]) => void;
 }
 
 interface Documento {
@@ -34,7 +35,11 @@ interface TypeDocument {
 const MAX_FILE_SIZE_MB = 4;
 const MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024;
 
-export function SeccionDocumentosAnexos({ idRegister, idType }: SeccionDocumentosAnexosProps) {
+export function SeccionDocumentosAnexos({
+  idRegister,
+  idType,
+  onDocumentosChange,
+}: SeccionDocumentosAnexosProps) {
   const [documentos, setDocumentos] = useState<Documento[]>([]);
   const [tiposDocumento, setTiposDocumento] = useState<TypeDocument[]>([]);
   const [idTypeDocumentSelected, setIdTypeDocumentSelected] = useState<string>('');
@@ -45,6 +50,14 @@ export function SeccionDocumentosAnexos({ idRegister, idType }: SeccionDocumento
   const [visualizandoId, setVisualizandoId] = useState<number | string | null>(null);
 
   const token = localStorage.getItem('auth_token');
+
+  const actualizarDocumentos = useCallback(
+    (nextDocs: Documento[]) => {
+      setDocumentos(nextDocs);
+      onDocumentosChange?.(idRegister, nextDocs);
+    },
+    [idRegister, onDocumentosChange]
+  );
 
   const obtenerIdTipoCatalogo = (tipo: TypeDocument) =>
     String(tipo.idTypeDocument ?? tipo.IDTYPEDOCUMENT ?? tipo.idtypedocument ?? '');
@@ -83,14 +96,14 @@ export function SeccionDocumentosAnexos({ idRegister, idType }: SeccionDocumento
       );
       const dataDocs = await resDocs.json();
       if (resDocs.ok && dataDocs.status) {
-        setDocumentos(dataDocs.data || []);
+        actualizarDocumentos(dataDocs.data || []);
       }
     } catch (err) {
       console.error('Error al cargar datos de documentos:', err);
     } finally {
       setLoading(false);
     }
-  }, [idRegister, token, idTypeDocumentSelected]);
+  }, [idRegister, token, idTypeDocumentSelected, actualizarDocumentos]);
 
   useEffect(() => {
     void cargarDatos();
@@ -183,7 +196,10 @@ export function SeccionDocumentosAnexos({ idRegister, idType }: SeccionDocumento
     }
   };
 
-  const handleVisualizarDocumento = async (urlDocumento: string | undefined, docId: number | string) => {
+  const handleVisualizarDocumento = async (
+    urlDocumento: string | undefined,
+    docId: number | string
+  ) => {
     if (!urlDocumento) {
       alert('No hay una URL válida para este documento.');
       return;
@@ -222,7 +238,10 @@ export function SeccionDocumentosAnexos({ idRegister, idType }: SeccionDocumento
     }
   };
 
-  const handleCambiarEstatusDocumento = async (idDocument: number | string, nuevoStatus: number) => {
+  const handleCambiarEstatusDocumento = async (
+    idDocument: number | string,
+    nuevoStatus: number
+  ) => {
     let observacion: string | null = null;
 
     if (nuevoStatus === 0) {
@@ -272,20 +291,20 @@ export function SeccionDocumentosAnexos({ idRegister, idType }: SeccionDocumento
             ? (data.data?.OBSERVACION ?? data.data?.observacion ?? observacion)
             : null;
 
-        setDocumentos((prev) =>
-          prev.map((d) => {
-            const currentId = String(d.idDocument ?? d.iddocument ?? d.IDDOCUMENT);
-            if (currentId === String(idDocument)) {
-              return {
-                ...d,
-                status: nuevoStatus,
-                observacion: obsGuardada,
-                OBSERVACION: obsGuardada,
-              };
-            }
-            return d;
-          })
-        );
+        const nextDocs = documentos.map((d) => {
+          const currentId = String(d.idDocument ?? d.iddocument ?? d.IDDOCUMENT);
+          if (currentId === String(idDocument)) {
+            return {
+              ...d,
+              status: nuevoStatus,
+              observacion: obsGuardada,
+              OBSERVACION: obsGuardada,
+            };
+          }
+          return d;
+        });
+
+        actualizarDocumentos(nextDocs);
       } else {
         alert(data.message || 'No se pudo actualizar el estatus del documento.');
       }
@@ -319,9 +338,10 @@ export function SeccionDocumentosAnexos({ idRegister, idType }: SeccionDocumento
       });
       const data = await res.json();
       if (res.ok && data.status) {
-        setDocumentos((prev) =>
-          prev.filter((d) => String(d.idDocument ?? d.iddocument ?? d.IDDOCUMENT) !== String(idDocument))
+        const nextDocs = documentos.filter(
+          (d) => String(d.idDocument ?? d.iddocument ?? d.IDDOCUMENT) !== String(idDocument)
         );
+        actualizarDocumentos(nextDocs);
       } else {
         alert(data.message || 'No se pudo eliminar el documento.');
       }
@@ -331,7 +351,9 @@ export function SeccionDocumentosAnexos({ idRegister, idType }: SeccionDocumento
   };
 
   const obtenerNombreTipoPorId = (idTypeDoc: number) => {
-    const tipo = tiposDocumento.find((t) => Number(obtenerIdTipoCatalogo(t)) === Number(idTypeDoc));
+    const tipo = tiposDocumento.find(
+      (t) => Number(obtenerIdTipoCatalogo(t)) === Number(idTypeDoc)
+    );
     return tipo ? obtenerNombreTipoCatalogo(tipo) : `Tipo #${idTypeDoc}`;
   };
 
