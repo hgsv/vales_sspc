@@ -15,6 +15,8 @@ interface Documento {
   idtypedocument?: number | string;
   idRegister?: number | string;
   status?: number | string | null;
+  estatus?: number | string | null;
+  rechazado?: boolean;
   observacion?: string | null;
   OBSERVACION?: string | null;
   url?: string;
@@ -86,6 +88,13 @@ type CampoFiltro =
   | 'importe'
   | 'estatus'
   | 'fechaEntrega';
+
+const obtenerDocumentosRechazados = (documentos: Documento[]): Documento[] =>
+  documentos.filter((doc) => {
+    const estatusDoc = Number(doc.status ?? doc.estatus ?? -1);
+    // Ajusta el código según tu backend (p. ej. 2 = rechazado)
+    return estatusDoc === 0 || Boolean(doc.rechazado);
+  });
 
 const obtenerPorcentajeRegistro = (
   documentos: Documento[],
@@ -163,6 +172,7 @@ export function EstatusValesView({ idType }: { idType?: number | null }) {
   >({});
   const [loading, setLoading] = useState(false);
   const [filtroEstatus, setFiltroEstatus] = useState('todos');
+  const [soloRechazados, setSoloRechazados] = useState(false);
 
   // Estados para Tarjetas e Importe
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -194,7 +204,7 @@ export function EstatusValesView({ idType }: { idType?: number | null }) {
   );
   const [descargandoFormatos, setDescargandoFormatos] = useState(false);
   const [pagina, setPagina] = useState(1);
-  const [porPagina, setPorPagina] = useState(10);
+  const [porPagina, setPorPagina] = useState<number | 'all'>(10);
 
   const obtenerId = (reg: RegistroVale) =>
     reg.idRegister ?? reg.idregister ?? reg.IDREGISTER;
@@ -708,6 +718,14 @@ export function EstatusValesView({ idType }: { idType?: number | null }) {
         : String(importeRaw || '-');
     const fechaEntrega = formatearFechaEntrega(obtenerFechaEntrega(reg));
 
+    const idReg = obtenerId(reg);
+    const docsReg =
+      idReg !== undefined && idReg !== null
+        ? documentosPorRegistro[String(idReg)] ?? reg.documentos ?? []
+        : reg.documentos ?? [];
+    const cumpleFiltroRechazos =
+      !soloRechazados || obtenerDocumentosRechazados(docsReg).length > 0;
+
     return (
       String(obtenerNumeroEmpleado(reg))
         .toLowerCase()
@@ -723,16 +741,33 @@ export function EstatusValesView({ idType }: { idType?: number | null }) {
       pension.toLowerCase().includes(filtros.pension.toLowerCase()) &&
       importeTexto.toLowerCase().includes(filtros.importe.toLowerCase()) &&
       estatus.includes(filtros.estatus.toLowerCase()) &&
-      fechaEntrega.toLowerCase().includes(filtros.fechaEntrega.toLowerCase())
+      fechaEntrega.toLowerCase().includes(filtros.fechaEntrega.toLowerCase()) &&
+      cumpleFiltroRechazos
     );
   });
 
-  const totalPaginas = Math.max(
-    1,
-    Math.ceil(registrosFiltrados.length / porPagina)
-  );
-  const inicio = (pagina - 1) * porPagina;
-  const registrosPagina = registrosFiltrados.slice(inicio, inicio + porPagina);
+  const registrosConRechazos = registrosFiltrados.filter((reg) => {
+    const id = obtenerId(reg);
+    const docs =
+      id !== undefined && id !== null
+        ? documentosPorRegistro[String(id)] ?? reg.documentos ?? []
+        : reg.documentos ?? [];
+    return obtenerDocumentosRechazados(docs).length > 0;
+  }).length;
+
+  const esTodos = porPagina === 'all';
+  const cantidadPorPagina = esTodos
+    ? Math.max(1, registrosFiltrados.length)
+    : porPagina;
+
+  const totalPaginas = esTodos
+    ? 1
+    : Math.max(1, Math.ceil(registrosFiltrados.length / cantidadPorPagina));
+
+  const inicio = esTodos ? 0 : (pagina - 1) * cantidadPorPagina;
+  const registrosPagina = esTodos
+    ? registrosFiltrados
+    : registrosFiltrados.slice(inicio, inicio + cantidadPorPagina);
 
   const idsPaginaActual = registrosPagina
     .map((reg) => obtenerId(reg))
@@ -933,7 +968,27 @@ export function EstatusValesView({ idType }: { idType?: number | null }) {
         {loading ? (
           <p>Cargando registros...</p>
         ) : (
-          <p>Total de registros encontrados: {registrosFiltrados.length}</p>
+          <>
+            <p style={{ margin: 0 }}>
+              Total de registros encontrados: {registrosFiltrados.length}
+            </p>
+            {registrosConRechazos > 0 && (
+              <p
+                style={{
+                  color: '#991b1b',
+                  fontWeight: 600,
+                  marginTop: '6px',
+                  marginBottom: 0,
+                  fontSize: '13px',
+                }}
+              >
+                ⚠️ {registrosConRechazos}{' '}
+                {registrosConRechazos === 1
+                  ? 'registro tiene documentos rechazados que requieren revisión o ser cargados de nuevo.'
+                  : 'registros tienen documentos rechazados que requieren revisión o ser cargados de nuevo.'}
+              </p>
+            )}
+          </>
         )}
       </div>
 
@@ -947,20 +1002,45 @@ export function EstatusValesView({ idType }: { idType?: number | null }) {
           gap: '12px',
         }}
       >
-        <div>
-          <span className="gestor-section-title">Filtrar por Estatus:</span>
-          <select
-            value={filtroEstatus}
-            onChange={(e) => setFiltroEstatus(e.target.value)}
-            className="gestor-text-input"
-            style={{ maxWidth: '250px', marginTop: '5px' }}
+        <div style={{ display: 'flex', gap: '16px', alignItems: 'flex-end', flexWrap: 'wrap' }}>
+          <div>
+            <span className="gestor-section-title">Filtrar por Estatus:</span>
+            <select
+              value={filtroEstatus}
+              onChange={(e) => setFiltroEstatus(e.target.value)}
+              className="gestor-text-input"
+              style={{ maxWidth: '250px', marginTop: '5px' }}
+            >
+              <option value="todos">Todos los registros</option>
+              <option value="1">Pendientes</option>
+              <option value="2">Entregadas</option>
+              <option value="3">Sustituidas</option>
+              <option value="4">Canceladas</option>
+            </select>
+          </div>
+
+          <label
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              paddingBottom: '8px',
+              cursor: 'pointer',
+              fontSize: '13px',
+              fontWeight: 600,
+              color: '#991b1b',
+            }}
           >
-            <option value="todos">Todos los registros</option>
-            <option value="1">Pendientes</option>
-            <option value="2">Entregadas</option>
-            <option value="3">Sustituidas</option>
-            <option value="4">Canceladas</option>
-          </select>
+            <input
+              type="checkbox"
+              checked={soloRechazados}
+              onChange={(e) => {
+                setSoloRechazados(e.target.checked);
+                setPagina(1);
+              }}
+            />
+            Solo con documentos rechazados
+          </label>
         </div>
 
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
@@ -1175,6 +1255,9 @@ export function EstatusValesView({ idType }: { idType?: number | null }) {
                       ? documentosPorRegistro[String(idRegister)] ?? reg.documentos ?? []
                       : reg.documentos ?? [];
 
+                  const docsRechazados = obtenerDocumentosRechazados(documentosAsociados);
+                  const tieneRechazados = docsRechazados.length > 0;
+
                   const porcentaje = obtenerPorcentajeRegistro(
                     documentosAsociados,
                     estatusActual
@@ -1235,6 +1318,35 @@ export function EstatusValesView({ idType }: { idType?: number | null }) {
 
                       <td className="gestor-td-center">
                         <BarraPorcentaje porcentaje={porcentaje} />
+                        {tieneRechazados && (
+                          <div
+                            style={{
+                              marginTop: '6px',
+                              padding: '4px 8px',
+                              backgroundColor: '#fef2f2',
+                              border: '1px solid #fecaca',
+                              color: '#991b1b',
+                              borderRadius: '6px',
+                              fontSize: '11px',
+                              fontWeight: 600,
+                              lineHeight: 1.3,
+                            }}
+                            title={docsRechazados
+                              .map(
+                                (d) =>
+                                  d.observacion ||
+                                  d.OBSERVACION ||
+                                  d.document ||
+                                  'Documento rechazado'
+                              )
+                              .join(' | ')}
+                          >
+                            ⚠️ {docsRechazados.length}{' '}
+                            {docsRechazados.length === 1
+                              ? 'doc. rechazado: requiere revisión o recarga'
+                              : 'docs. rechazados: requieren revisión o recarga'}
+                          </div>
+                        )}
                       </td>
 
                       <td className="gestor-td-center" style={{ fontSize: '12px' }}>
@@ -1288,11 +1400,15 @@ export function EstatusValesView({ idType }: { idType?: number | null }) {
                         <button
                           type="button"
                           className="btn-primary"
-                          style={{ backgroundColor: '#0284c7', fontSize: '11px', padding: '5px 8px' }}
+                          style={{
+                            backgroundColor: tieneRechazados ? '#dc2626' : '#0284c7',
+                            fontSize: '11px',
+                            padding: '5px 8px',
+                          }}
                           onClick={() => setModalDocsRegisterId(idRegister ?? null)}
                           disabled={idRegister === undefined || idRegister === null}
                         >
-                          📁 Ver / Subir Anexos
+                          {tieneRechazados ? '⚠️ Revisar / Subir Anexos' : '📁 Ver / Subir Anexos'}
                         </button>
                       </td>
 
@@ -1341,10 +1457,11 @@ export function EstatusValesView({ idType }: { idType?: number | null }) {
             <span>
               {registrosFiltrados.length === 0
                 ? 'Sin resultados'
-                : `Mostrando ${inicio + 1}–${Math.min(
-                    inicio + porPagina,
-                    registrosFiltrados.length
-                  )} de ${registrosFiltrados.length}`}
+                : `Mostrando ${inicio + 1}–${
+                    esTodos
+                      ? registrosFiltrados.length
+                      : Math.min(inicio + cantidadPorPagina, registrosFiltrados.length)
+                  } de ${registrosFiltrados.length}`}
             </span>
 
             <label>
@@ -1352,13 +1469,16 @@ export function EstatusValesView({ idType }: { idType?: number | null }) {
               <select
                 value={porPagina}
                 onChange={(e) => {
-                  setPorPagina(Number(e.target.value));
+                  const val = e.target.value;
+                  setPorPagina(val === 'all' ? 'all' : Number(val));
                   setPagina(1);
                 }}
               >
                 <option value={10}>10</option>
                 <option value={25}>25</option>
                 <option value={50}>50</option>
+                <option value={100}>100</option>
+                <option value="all">Todos</option>
               </select>
             </label>
 

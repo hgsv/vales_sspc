@@ -42,13 +42,14 @@ const nombresEstatus: Record<string, string> = {
   '2': 'Entregada',
   '3': 'Sustituida',
   '4': 'Cancelada',
+  '5': 'Dispersada',
 };
 
-const formatearFecha = (valorFecha: any) => {
+const formatearFecha = (valorFecha: any, incluirHora = false) => {
   if (!valorFecha) return '—';
-  
+
   const fecha = new Date(valorFecha);
-  
+
   if (isNaN(fecha.getTime())) {
     return String(valorFecha);
   }
@@ -57,7 +58,15 @@ const formatearFecha = (valorFecha: any) => {
   const mes = String(fecha.getMonth() + 1).padStart(2, '0');
   const anio = fecha.getFullYear();
 
-  return `${dia}/${mes}/${anio}`;
+  if (!incluirHora) {
+    return `${dia}/${mes}/${anio}`;
+  }
+
+  const horas = String(fecha.getHours()).padStart(2, '0');
+  const minutos = String(fecha.getMinutes()).padStart(2, '0');
+  const segundos = String(fecha.getSeconds()).padStart(2, '0');
+
+  return `${dia}/${mes}/${anio} ${horas}:${minutos}:${segundos}`;
 };
 
 const obtenerValorMostrado = (fila: FilaReporte, key: string) => {
@@ -72,10 +81,15 @@ const obtenerValorMostrado = (fila: FilaReporte, key: string) => {
     if (origenRegistro === 'SC') return 'Sector Central (SSPC)';
     if (origenRegistro === 'GN') return 'Guardia Nacional';
   }
-  if (upperKey === 'CREATED_AT' || upperKey === 'FECHAENTREGA') {
-    return formatearFecha(valor);
+  if (upperKey.includes('DISPERSION')) {
+    return formatearFecha(valor, true);
   }
-  return valor !== null && valor !== undefined && String(valor).trim() !== '' ? String(valor) : 'N/A';
+  if (upperKey === 'CREATED_AT' || upperKey === 'FECHAENTREGA') {
+    return formatearFecha(valor, false);
+  }
+  return valor !== null && valor !== undefined && String(valor).trim() !== ''
+    ? String(valor)
+    : 'N/A';
 };
 
 export function ReportsView() {
@@ -87,6 +101,8 @@ export function ReportsView() {
   const [cargandoAnios, setCargandoAnios] = useState(true);
   const [cargandoReporte, setCargandoReporte] = useState(false);
   const [descargandoExcel, setDescargandoExcel] = useState(false);
+  const [marcandoDispersion, setMarcandoDispersion] = useState(false);
+  const [mensajeExito, setMensajeExito] = useState('');
   const [error, setError] = useState('');
 
   const [pagina, setPagina] = useState(1);
@@ -110,7 +126,7 @@ export function ReportsView() {
           .filter(Boolean)
       )
     ).sort((a, b) => a.localeCompare(b, 'es', { numeric: true }));
-    
+
   const opcionesEnlace = opcionesFiltro('IDENLACE');
   const tieneColumnaOrigen = columnas.some((c) => c.key.toUpperCase() === 'ORIGEN');
 
@@ -128,10 +144,15 @@ export function ReportsView() {
   }, [columnas, origen]);
 
   const registrosFiltrados = registros.filter((registro) => {
-    const cumpleEnlace = !filtros.enlace || String(obtenerValor(registro, 'IDENLACE')).trim() === filtros.enlace;
-    const cumpleEstatus = !filtros.estatus || String(obtenerValor(registro, 'IDSTATUS')).trim() === filtros.estatus;
-    const cumpleOrigen = !filtros.origen || String(obtenerValor(registro, 'ORIGEN')).trim().toUpperCase() === filtros.origen;
-    const cumpleUr = !filtros.ur || String(obtenerValor(registro, 'UR')).trim() === filtros.ur;
+    const cumpleEnlace =
+      !filtros.enlace || String(obtenerValor(registro, 'IDENLACE')).trim() === filtros.enlace;
+    const cumpleEstatus =
+      !filtros.estatus || String(obtenerValor(registro, 'IDSTATUS')).trim() === filtros.estatus;
+    const cumpleOrigen =
+      !filtros.origen ||
+      String(obtenerValor(registro, 'ORIGEN')).trim().toUpperCase() === filtros.origen;
+    const cumpleUr =
+      !filtros.ur || String(obtenerValor(registro, 'UR')).trim() === filtros.ur;
 
     let cumpleFecha = true;
     const fechaEntregaVal = obtenerValor(registro, 'FECHAENTREGA');
@@ -204,7 +225,7 @@ export function ReportsView() {
     setError('');
 
     try {
-      const params = new URLSearchParams({ 
+      const params = new URLSearchParams({
         anio: anioSeleccionado,
         ...(filtros.fechaInicio && { fecha_inicio: filtros.fechaInicio }),
         ...(filtros.fechaFin && { fecha_fin: filtros.fechaFin }),
@@ -242,6 +263,71 @@ export function ReportsView() {
     void cargarReporte();
   }, [cargarReporte]);
 
+  const marcarComoDispersar = async () => {
+    if (registrosFiltrados.length === 0) return;
+
+    const idsRegistros = registrosFiltrados
+      .map(
+        (fila) =>
+          obtenerValor(fila, 'IDREGISTER') ||
+          obtenerValor(fila, 'IDTARJETA') ||
+          obtenerValor(fila, 'ID')
+      )
+      .filter((id) => id !== '' && id !== null && id !== undefined);
+
+    setMarcandoDispersion(true);
+    setError('');
+    setMensajeExito('');
+
+    try {
+      const response = await fetch(apiUrl('admin/reportes/marcar-dispersion'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token()}`,
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          idStatus: 5,
+          anio: Number(anioSeleccionado),
+          ids: idsRegistros,
+          enlace: filtros.enlace || null,
+          estatus: filtros.estatus || null,
+          origen: filtros.origen || null,
+          ur: filtros.ur || null,
+          fecha_inicio: filtros.fechaInicio || null,
+          fecha_fin: filtros.fechaFin || null,
+        }),
+      });
+
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok || data.status === false) {
+        throw new Error(
+          data.message || 'No se pudieron marcar las tarjetas como dispersadas (ID 5).'
+        );
+      }
+
+      const tarjetasActualizadas =
+        typeof data.tarjetasActualizadas === 'number'
+          ? ` y ${data.tarjetasActualizadas} tarjeta(s) en CARDS`
+          : '';
+
+      setMensajeExito(
+        data.message ||
+          `Se marcaron ${registrosFiltrados.length} registro(s)${tarjetasActualizadas} con estatus 5 (Dispersada).`
+      );
+
+      await cargarReporte();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Error al marcar como dispersar.'
+      );
+    } finally {
+      setMarcandoDispersion(false);
+    }
+  };
+
   const exportarExcel = async () => {
     if (registrosFiltrados.length === 0) return;
 
@@ -249,6 +335,7 @@ export function ReportsView() {
     try {
       const params = new URLSearchParams({
         anio: anioSeleccionado,
+        incluir_hora_dispersion: '1',
         ...(filtros.enlace && { enlace: filtros.enlace }),
         ...(filtros.estatus && { estatus: filtros.estatus }),
         ...(filtros.origen && { origen: filtros.origen }),
@@ -257,13 +344,17 @@ export function ReportsView() {
         ...(filtros.fechaFin && { fecha_fin: filtros.fechaFin }),
       });
 
-      const response = await fetch(`${apiUrl('admin/reportes/exportar-excel')}?${params.toString()}`, {
-        method: 'GET',
-        headers: {
-          Authorization: `Bearer ${token()}`,
-          Accept: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json',
-        },
-      });
+      const response = await fetch(
+        `${apiUrl('admin/reportes/exportar-excel')}?${params.toString()}`,
+        {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token()}`,
+            Accept:
+              'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json',
+          },
+        }
+      );
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
@@ -286,7 +377,12 @@ export function ReportsView() {
     }
   };
 
-  const origenLabel = origen === 'TODOS' ? 'todos los orígenes' : origen === 'SC' ? 'Sector Central (SSPC)' : 'Guardia Nacional';
+  const origenLabel =
+    origen === 'TODOS'
+      ? 'todos los orígenes'
+      : origen === 'SC'
+        ? 'Sector Central (SSPC)'
+        : 'Guardia Nacional';
 
   return (
     <div className="gestor-container">
@@ -317,7 +413,15 @@ export function ReportsView() {
               value={anioSeleccionado}
               onChange={(event) => {
                 setAnioSeleccionado(event.target.value);
-                setFiltros({ enlace: '', estatus: '', origen: '', ur: '', fechaInicio: '', fechaFin: '' });
+                setFiltros({
+                  enlace: '',
+                  estatus: '',
+                  origen: '',
+                  ur: '',
+                  fechaInicio: '',
+                  fechaFin: '',
+                });
+                setMensajeExito('');
                 setPagina(1);
               }}
               disabled={cargandoAnios || anios.length === 0}
@@ -335,7 +439,15 @@ export function ReportsView() {
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: `repeat(${opcionesEnlace.length > 1 ? (tieneColumnaOrigen ? 4 : 3) : (tieneColumnaOrigen ? 3 : 2)}, minmax(120px, 1fr))`,
+              gridTemplateColumns: `repeat(${
+                opcionesEnlace.length > 1
+                  ? tieneColumnaOrigen
+                    ? 4
+                    : 3
+                  : tieneColumnaOrigen
+                    ? 3
+                    : 2
+              }, minmax(120px, 1fr))`,
               gap: 12,
               flex: '1 1 700px',
               minWidth: 0,
@@ -343,7 +455,9 @@ export function ReportsView() {
           >
             {opcionesEnlace.length > 1 && (
               <div>
-                <label className="gestor-input-label" htmlFor="reporte-enlace">ENLACE</label>
+                <label className="gestor-input-label" htmlFor="reporte-enlace">
+                  ENLACE
+                </label>
                 <select
                   id="reporte-enlace"
                   className="gestor-text-input"
@@ -355,12 +469,18 @@ export function ReportsView() {
                   disabled={cargandoReporte}
                 >
                   <option value="">Todos</option>
-                  {opcionesEnlace.map((valor) => <option key={valor} value={valor}>{valor}</option>)}
+                  {opcionesEnlace.map((valor) => (
+                    <option key={valor} value={valor}>
+                      {valor}
+                    </option>
+                  ))}
                 </select>
               </div>
             )}
             <div>
-              <label className="gestor-input-label" htmlFor="reporte-estatus">ESTATUS</label>
+              <label className="gestor-input-label" htmlFor="reporte-estatus">
+                ESTATUS
+              </label>
               <select
                 id="reporte-estatus"
                 className="gestor-text-input"
@@ -381,7 +501,9 @@ export function ReportsView() {
             </div>
             {tieneColumnaOrigen && (
               <div>
-                <label className="gestor-input-label" htmlFor="reporte-origen">ORIGEN</label>
+                <label className="gestor-input-label" htmlFor="reporte-origen">
+                  ORIGEN
+                </label>
                 <select
                   id="reporte-origen"
                   className="gestor-text-input"
@@ -395,14 +517,20 @@ export function ReportsView() {
                   <option value="">Todos</option>
                   {opcionesFiltro('ORIGEN').map((valor) => (
                     <option key={valor} value={valor.toUpperCase()}>
-                      {valor.toUpperCase() === 'SC' ? 'Sector Central (SSPC)' : valor.toUpperCase() === 'GN' ? 'Guardia Nacional' : valor}
+                      {valor.toUpperCase() === 'SC'
+                        ? 'Sector Central (SSPC)'
+                        : valor.toUpperCase() === 'GN'
+                          ? 'Guardia Nacional'
+                          : valor}
                     </option>
                   ))}
                 </select>
               </div>
             )}
             <div>
-              <label className="gestor-input-label" htmlFor="reporte-ur">UR</label>
+              <label className="gestor-input-label" htmlFor="reporte-ur">
+                UR
+              </label>
               <select
                 id="reporte-ur"
                 className="gestor-text-input"
@@ -414,25 +542,55 @@ export function ReportsView() {
                 disabled={cargandoReporte}
               >
                 <option value="">Todas</option>
-                {opcionesFiltro('UR').map((valor) => <option key={valor} value={valor}>{valor}</option>)}
+                {opcionesFiltro('UR').map((valor) => (
+                  <option key={valor} value={valor}>
+                    {valor}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
 
-          <button
-            type="button"
-            className="btn-success"
-            onClick={exportarExcel}
-            disabled={cargandoReporte || descargandoExcel || registrosFiltrados.length === 0}
-            style={{ marginTop: 0 }}
-          >
-            {descargandoExcel ? 'Generando Excel...' : `Exportar Excel (${registrosFiltrados.length})`}
-          </button>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={marcarComoDispersar}
+              disabled={
+                cargandoReporte ||
+                marcandoDispersion ||
+                registrosFiltrados.length === 0
+              }
+              style={{ marginTop: 0 }}
+            >
+              {marcandoDispersion
+                ? 'Marcando ID 5...'
+                : `✓ Dispersar (${registrosFiltrados.length})`}
+            </button>
+
+            <button
+              type="button"
+              className="btn-success"
+              onClick={exportarExcel}
+              disabled={
+                cargandoReporte ||
+                descargandoExcel ||
+                registrosFiltrados.length === 0
+              }
+              style={{ marginTop: 0 }}
+            >
+              {descargandoExcel
+                ? 'Generando Excel...'
+                : `Exportar Excel (${registrosFiltrados.length})`}
+            </button>
+          </div>
         </div>
 
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 16 }}>
           <div style={{ flex: '1 1 200px' }}>
-            <label className="gestor-input-label" htmlFor="reporte-fecha-inicio">FECHA INICIO (ENTREGA)</label>
+            <label className="gestor-input-label" htmlFor="reporte-fecha-inicio">
+              FECHA INICIO (ENTREGA)
+            </label>
             <input
               id="reporte-fecha-inicio"
               type="date"
@@ -451,7 +609,9 @@ export function ReportsView() {
             />
           </div>
           <div style={{ flex: '1 1 200px' }}>
-            <label className="gestor-input-label" htmlFor="reporte-fecha-fin">FECHA FIN (ENTREGA)</label>
+            <label className="gestor-input-label" htmlFor="reporte-fecha-fin">
+              FECHA FIN (ENTREGA)
+            </label>
             <input
               id="reporte-fecha-fin"
               type="date"
@@ -471,6 +631,16 @@ export function ReportsView() {
           </div>
         </div>
       </div>
+
+      {mensajeExito && (
+        <div
+          className="gestor-card"
+          role="status"
+          style={{ color: '#0f5132', backgroundColor: '#d1e7dd' }}
+        >
+          {mensajeExito}
+        </div>
+      )}
 
       {error && (
         <div className="gestor-card" role="alert" style={{ color: '#842029' }}>
@@ -509,7 +679,10 @@ export function ReportsView() {
 
                 {registrosFiltrados.length === 0 && (
                   <tr>
-                    <td colSpan={Math.max(columnasVisibles.length, 1)} className="gestor-empty-row">
+                    <td
+                      colSpan={Math.max(columnasVisibles.length, 1)}
+                      className="gestor-empty-row"
+                    >
                       {registros.length === 0
                         ? `No hay registros de ${origenLabel} para el año seleccionado.`
                         : 'No hay registros que coincidan con los filtros seleccionados.'}
@@ -534,9 +707,9 @@ export function ReportsView() {
               {registrosFiltrados.length === 0
                 ? 'Sin resultados'
                 : `Mostrando ${inicio + 1}–${Math.min(
-                  inicio + porPagina,
-                  registrosFiltrados.length
-                )} de ${registrosFiltrados.length}`}
+                    inicio + porPagina,
+                    registrosFiltrados.length
+                  )} de ${registrosFiltrados.length}`}
             </span>
 
             <label>
