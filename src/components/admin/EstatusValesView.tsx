@@ -36,6 +36,14 @@ interface RegistroVale {
   fechaentrega?: string;
   FECHAENTREGA?: string;
 
+  ID_USER?: number | string | null;
+  id_user?: number | string | null;
+  idUser?: number | string | null;
+
+  ENTREGADO_POR?: string | null;
+  entregado_por?: string | null;
+  entregadoPor?: string | null;
+
   NOMBRECOMPLETO?: string;
   nombrecompleto?: string;
   nombreCompleto?: string;
@@ -92,7 +100,6 @@ type CampoFiltro =
 const obtenerDocumentosRechazados = (documentos: Documento[]): Documento[] =>
   documentos.filter((doc) => {
     const estatusDoc = Number(doc.status ?? doc.estatus ?? -1);
-    // Ajusta el código según tu backend (p. ej. 2 = rechazado)
     return estatusDoc === 0 || Boolean(doc.rechazado);
   });
 
@@ -214,6 +221,22 @@ export function EstatusValesView({ idType }: { idType?: number | null }) {
 
   const obtenerFechaEntrega = (reg: RegistroVale) =>
     reg.fechaEntrega ?? reg.fechaentrega ?? reg.FECHAENTREGA ?? '';
+
+  const obtenerEntregadoPor = (reg: RegistroVale): string => {
+    const nombre =
+      reg.ENTREGADO_POR ?? reg.entregado_por ?? reg.entregadoPor ?? '';
+
+    if (String(nombre).trim() !== '') {
+      return String(nombre).trim();
+    }
+
+    const idUser = reg.ID_USER ?? reg.id_user ?? reg.idUser ?? '';
+    if (String(idUser).trim() !== '') {
+      return `Usuario #${String(idUser).trim()}`;
+    }
+
+    return '';
+  };
 
   const formatearFechaEntrega = (fechaRaw: string) =>
     fechaRaw
@@ -462,7 +485,7 @@ export function EstatusValesView({ idType }: { idType?: number | null }) {
     if (nuevoEstatus === 2) {
       const confirmacion = await Swal.fire({
         title: '¿Confirmar entrega de tarjeta?',
-        text: 'Se registrará la fecha y hora actual como momento de la entrega.',
+        text: 'Se registrará la fecha, hora y usuario que realiza la entrega.',
         icon: 'question',
         showCancelButton: true,
         confirmButtonColor: '#16a34a',
@@ -501,27 +524,50 @@ export function EstatusValesView({ idType }: { idType?: number | null }) {
         const fechaActualizada =
           data.fechaEntrega ??
           (nuevoEstatus === 2 ? new Date().toISOString() : null);
+        const entregadoPorActualizado =
+          data.entregadoPor ?? data.ENTREGADO_POR ?? null;
 
         setRegistros((prev) =>
-          prev.map((reg) =>
-            String(obtenerId(reg)) === String(idRegister)
-              ? {
-                  ...reg,
-                  idStatus: nuevoEstatus,
-                  fechaEntrega:
-                    nuevoEstatus === 2
-                      ? fechaActualizada || reg.fechaEntrega
-                      : reg.fechaEntrega,
-                }
-              : reg
-          )
+          prev.map((reg) => {
+            if (String(obtenerId(reg)) !== String(idRegister)) {
+              return reg;
+            }
+
+            const nombreEntregaFinal =
+              nuevoEstatus === 2
+                ? entregadoPorActualizado || obtenerEntregadoPor(reg)
+                : reg.ENTREGADO_POR;
+
+            return {
+              ...reg,
+              idStatus: nuevoEstatus,
+              IDSTATUS: nuevoEstatus,
+              fechaEntrega:
+                nuevoEstatus === 2
+                  ? fechaActualizada || reg.fechaEntrega
+                  : reg.fechaEntrega,
+              FECHAENTREGA:
+                nuevoEstatus === 2
+                  ? fechaActualizada || reg.FECHAENTREGA
+                  : reg.FECHAENTREGA,
+              ...(nuevoEstatus === 2 && nombreEntregaFinal
+                ? {
+                    ENTREGADO_POR: nombreEntregaFinal,
+                    entregado_por: nombreEntregaFinal,
+                    entregadoPor: nombreEntregaFinal,
+                  }
+                : {}),
+            };
+          })
         );
 
         if (nuevoEstatus === 2) {
           await Swal.fire({
             icon: 'success',
             title: '¡Entrega registrada!',
-            text: 'La tarjeta ha sido marcada como entregada y se guardó la fecha/hora.',
+            text: entregadoPorActualizado
+              ? `Tarjeta marcada como entregada por ${entregadoPorActualizado}.`
+              : 'La tarjeta ha sido marcada como entregada y se guardó la fecha/hora.',
             confirmButtonColor: '#800020',
           });
         }
@@ -716,7 +762,14 @@ export function EstatusValesView({ idType }: { idType?: number | null }) {
             currency: 'MXN',
           })}`
         : String(importeRaw || '-');
-    const fechaEntrega = formatearFechaEntrega(obtenerFechaEntrega(reg));
+
+    const fechaEntregaTexto = [
+      formatearFechaEntrega(obtenerFechaEntrega(reg)),
+      obtenerEntregadoPor(reg),
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
 
     const idReg = obtenerId(reg);
     const docsReg =
@@ -741,7 +794,7 @@ export function EstatusValesView({ idType }: { idType?: number | null }) {
       pension.toLowerCase().includes(filtros.pension.toLowerCase()) &&
       importeTexto.toLowerCase().includes(filtros.importe.toLowerCase()) &&
       estatus.includes(filtros.estatus.toLowerCase()) &&
-      fechaEntrega.toLowerCase().includes(filtros.fechaEntrega.toLowerCase()) &&
+      fechaEntregaTexto.includes(filtros.fechaEntrega.toLowerCase()) &&
       cumpleFiltroRechazos
     );
   });
@@ -1214,8 +1267,8 @@ export function EstatusValesView({ idType }: { idType?: number | null }) {
                   <th>
                     <input
                       style={inputFiltroStyle}
-                      aria-label="Filtrar por fecha de entrega"
-                      placeholder="Buscar..."
+                      aria-label="Filtrar por fecha de entrega o quién entregó"
+                      placeholder="Fecha o quien entregó..."
                       value={filtros.fechaEntrega}
                       onChange={(e) => actualizarFiltro('fechaEntrega', e.target.value)}
                     />
@@ -1240,6 +1293,7 @@ export function EstatusValesView({ idType }: { idType?: number | null }) {
                   const pension = obtenerPension(reg);
                   const fechaEntregaRaw = obtenerFechaEntrega(reg);
                   const fechaEntregaFormateada = formatearFechaEntrega(fechaEntregaRaw);
+                  const entregadoPor = obtenerEntregadoPor(reg);
 
                   const importeRaw = obtenerImporte(reg);
                   const importeFormateado =
@@ -1350,7 +1404,18 @@ export function EstatusValesView({ idType }: { idType?: number | null }) {
                       </td>
 
                       <td className="gestor-td-center" style={{ fontSize: '12px' }}>
-                        {fechaEntregaFormateada}
+                        <div>{fechaEntregaFormateada}</div>
+                        {entregadoPor && (
+                          <div
+                            style={{
+                              marginTop: '3px',
+                              color: '#4b5563',
+                              fontSize: '11px',
+                            }}
+                          >
+                            Entregó: <strong>{entregadoPor}</strong>
+                          </div>
+                        )}
                       </td>
 
                       <td className="gestor-td-center">
@@ -1509,61 +1574,76 @@ export function EstatusValesView({ idType }: { idType?: number | null }) {
         </div>
       )}
 
-      {modalDocsRegisterId && (
+      {modalDocsRegisterId && (() => {
+  const registroModal = registros.find(
+    (r) => String(obtenerId(r)) === String(modalDocsRegisterId)
+  );
+  const numEmpModal = registroModal ? obtenerNumeroEmpleado(registroModal) : '';
+
+  return (
+    <div
+      style={{
+        position: 'fixed',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        backgroundColor: 'rgba(0,0,0,0.5)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        zIndex: 1000,
+      }}
+    >
+      <div
+        style={{
+          background: '#fff',
+          borderRadius: '8px',
+          padding: '20px',
+          maxWidth: '650px',
+          width: '90%',
+          maxHeight: '85vh',
+          overflowY: 'auto',
+        }}
+      >
         <div
           style={{
-            position: 'fixed',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: 'rgba(0,0,0,0.5)',
             display: 'flex',
+            justifyContent: 'space-between',
             alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1000,
+            marginBottom: '15px',
           }}
         >
-          <div
-            style={{
-              background: '#fff',
-              borderRadius: '8px',
-              padding: '20px',
-              maxWidth: '650px',
-              width: '90%',
-              maxHeight: '85vh',
-              overflowY: 'auto',
-            }}
+          <h2>Documentos Anexos (Registro #{modalDocsRegisterId})</h2>
+          <button
+            type="button"
+            onClick={() => setModalDocsRegisterId(null)}
+            style={{ border: 'none', background: 'none', fontSize: '18px', cursor: 'pointer' }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px' }}>
-              <h2>Documentos Anexos (Registro #{modalDocsRegisterId})</h2>
-              <button
-                type="button"
-                onClick={() => setModalDocsRegisterId(null)}
-                style={{ border: 'none', background: 'none', fontSize: '18px', cursor: 'pointer' }}
-              >
-                ✖
-              </button>
-            </div>
-
-            <SeccionDocumentosAnexos
-              idRegister={modalDocsRegisterId}
-              idType={idType}
-              onDocumentosChange={handleDocumentosChange}
-            />
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '20px' }}>
-              <button
-                type="button"
-                className="btn-primary"
-                onClick={() => setModalDocsRegisterId(null)}
-              >
-                Cerrar
-              </button>
-            </div>
-          </div>
+            ✖
+          </button>
         </div>
-      )}
+
+        <SeccionDocumentosAnexos
+          idRegister={modalDocsRegisterId}
+          idType={idType}
+          numeroEmpleado={numEmpModal}
+          onDocumentosChange={handleDocumentosChange}
+        />
+
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '20px' }}>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => setModalDocsRegisterId(null)}
+          >
+            Cerrar
+          </button>
+        </div>
+      </div>
     </div>
+  );
+})()}
+   </div>
   );
 }

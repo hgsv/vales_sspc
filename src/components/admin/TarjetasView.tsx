@@ -478,7 +478,11 @@ export function TarjetasView({ idRegister, onVolver, idType }: TarjetasViewProps
               </div>
             </div>
 
-            <SeccionDocumentosAnexos idRegister={idRegister} idType={idType}/>
+            <SeccionDocumentosAnexos
+  idRegister={idRegister}
+  idType={idType}
+  numeroEmpleado={texto(leer(empleado, 'NUMEMPLEADO', 'numempleado'), '')}
+/>
 
             <div style={{ marginTop: 25 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>

@@ -5,6 +5,7 @@ import Swal from 'sweetalert2';
 interface SeccionDocumentosAnexosProps {
   idRegister: number | string;
   idType?: number | null;
+  numeroEmpleado?: string | number | null;
   onDocumentosChange?: (idRegister: number | string, docs: Documento[]) => void;
 }
 
@@ -32,12 +33,20 @@ interface TypeDocument {
   nametype?: string;
 }
 
+interface DocumentoInstructivo {
+  id: string;
+  titulo: string;
+  url: string;
+  descripcion: string;
+}
+
 const MAX_FILE_SIZE_MB = 4;
 const MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024;
 
 export function SeccionDocumentosAnexos({
   idRegister,
   idType,
+  numeroEmpleado,
   onDocumentosChange,
 }: SeccionDocumentosAnexosProps) {
   const [documentos, setDocumentos] = useState<Documento[]>([]);
@@ -50,6 +59,20 @@ export function SeccionDocumentosAnexos({
   const [visualizandoId, setVisualizandoId] = useState<number | string | null>(null);
 
   const token = localStorage.getItem('auth_token');
+
+const empleadoLimpio = numeroEmpleado ? String(numeroEmpleado).trim() : '';
+const urlReciboNomina = empleadoLimpio
+  ? `${API_ENDPOINTS.MAIN}/lineamientos/recibo-nomina?numeroEmpleado=${encodeURIComponent(
+      empleadoLimpio
+    )}`
+  : '';
+
+  const instructivoNomina: DocumentoInstructivo = {
+    id: 'lineamiento-recibo-nomina',
+    titulo: 'Recibo de nómina',
+    url: urlReciboNomina,
+    descripcion: 'Lineamiento / instructivo de consulta',
+  };
 
   const actualizarDocumentos = useCallback(
     (nextDocs: Documento[]) => {
@@ -201,7 +224,12 @@ export function SeccionDocumentosAnexos({
     docId: number | string
   ) => {
     if (!urlDocumento) {
-      alert('No hay una URL válida para este documento.');
+      Swal.fire({
+        icon: 'info',
+        title: 'Sin número de empleado',
+        text: 'No se cuenta con un número de empleado para consultar el recibo de nómina.',
+        confirmButtonColor: '#800020',
+      });
       return;
     }
 
@@ -232,7 +260,15 @@ export function SeccionDocumentosAnexos({
       }, 15000);
     } catch (error) {
       console.error('Error al visualizar:', error);
-      alert('Ocurrió un error al intentar abrir el documento.');
+      Swal.fire({
+        icon: 'error',
+        title: 'No disponible',
+        text:
+          error instanceof Error
+            ? error.message
+            : 'Ocurrió un error al intentar abrir el documento.',
+        confirmButtonColor: '#800020',
+      });
     } finally {
       setVisualizandoId(null);
     }
@@ -363,6 +399,76 @@ export function SeccionDocumentosAnexos({
   return (
     <div className="gestor-card" style={{ marginTop: '15px' }}>
       <h3>Documentos Anexos y Clasificación</h3>
+
+      {/* Documento por defecto: Recibo de nómina como lineamiento / instructivo de consulta */}
+      <div
+        style={{
+          marginBottom: '16px',
+          padding: '10px 14px',
+          border: '1px solid #bfdbfe',
+          backgroundColor: '#eff6ff',
+          borderRadius: '6px',
+        }}
+      >
+        <div style={{ fontSize: '12px', fontWeight: 700, color: '#1e40af', marginBottom: '6px' }}>
+          {instructivoNomina.descripcion}
+        </div>
+
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '10px',
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <span style={{ fontWeight: 700, color: '#1f2937' }}>
+              [{instructivoNomina.titulo}]
+            </span>
+
+            {empleadoLimpio && (
+              <span style={{ fontSize: '12px', color: '#374151' }}>
+                (Empleado: <strong>{empleadoLimpio}</strong>)
+              </span>
+            )}
+
+            <button
+              type="button"
+              onClick={() =>
+                handleVisualizarDocumento(instructivoNomina.url, instructivoNomina.id)
+              }
+              disabled={visualizandoId === instructivoNomina.id}
+              style={{
+                background: 'none',
+                border: 'none',
+                color: '#0284c7',
+                textDecoration: 'underline',
+                cursor: 'pointer',
+                padding: 0,
+                font: 'inherit',
+                fontWeight: 500,
+              }}
+            >
+              {visualizandoId === instructivoNomina.id ? 'Cargando...' : 'Visualizar Archivo'}
+            </button>
+          </div>
+
+          <span
+            style={{
+              padding: '2px 8px',
+              borderRadius: '4px',
+              fontSize: '11px',
+              fontWeight: 'bold',
+              backgroundColor: '#dbeafe',
+              color: '#1e40af',
+            }}
+          >
+            Solo consulta
+          </span>
+        </div>
+      </div>
 
       {!todosAceptados ? (
         <div style={{ marginBottom: '15px' }}>
@@ -609,3 +715,4 @@ export function SeccionDocumentosAnexos({
     </div>
   );
 }
+
