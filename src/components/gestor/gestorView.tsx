@@ -398,7 +398,7 @@ export function GestorView({ origenUsuario }: GestorViewProps) {
         throw new Error('El archivo no contiene filas de empleados.');
       }
 
-      if (empleadosArchivo.length > 5000) {
+      if (empleadosArchivo.length > 15000) {
         throw new Error(
           'Puedes cargar un máximo de 5,000 empleados por archivo.'
         );
