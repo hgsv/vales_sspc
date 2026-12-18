@@ -546,22 +546,47 @@ export function GestorView({ origenUsuario }: GestorViewProps) {
       const valor = (fila: unknown[], indice: number) => String(fila[indice] ?? '').trim();
 
       const pensionados = filas
-        .slice(indiceEncabezados + 1)
-        .filter((fila) => fila.some((celda) => String(celda ?? '').trim() !== ''))
-        .map((fila, index) => {
-          const numEmpleado = valor(fila, indices.numero);
-          const nomEmpleado = indices.nombreEmpleado >= 0 ? valor(fila, indices.nombreEmpleado) : '';
-          const nombrePensionado = valor(fila, indices.pensionado);
-          const curp = valor(fila, indices.curp).toUpperCase();
-          const rfc = valor(fila, indices.rfc).toUpperCase();
-          const porcentaje = Number(valor(fila, indices.porcentaje).replace('%', '').replace(',', '.'));
+  .slice(indiceEncabezados + 1)
+  .filter((fila) => fila.some((celda) => String(celda ?? '').trim() !== ''))
+  .map((fila, index) => {
+    const numEmpleado = valor(fila, indices.numero);
+    const nomEmpleado = indices.nombreEmpleado >= 0 ? valor(fila, indices.nombreEmpleado) : '';
+    const nombrePensionado = valor(fila, indices.pensionado);
+    const curp = valor(fila, indices.curp).toUpperCase();
+    const rfc = valor(fila, indices.rfc).toUpperCase();
 
-          if (!numEmpleado || !nombrePensionado || !Number.isInteger(porcentaje) || porcentaje < 0 || porcentaje > 100) {
-            throw new Error(`La fila ${indiceEncabezados + index + 2} contiene datos incompletos o un porcentaje inválido.`);
-          }
+    const porcentajeRaw = String(valor(fila, indices.porcentaje) ?? '')
+      .replace('%', '')
+      .replace(/\s+/g, '')
+      .replace(',', '.');
 
-          return { numEmpleado, nomEmpleado, nombrePensionado, curp, rfc, porcentaje };
-        });
+    const porcentaje = Number(porcentajeRaw);
+
+    if (
+      !numEmpleado ||
+      !nombrePensionado ||
+      porcentajeRaw === '' ||
+      !Number.isFinite(porcentaje) ||
+      porcentaje <= 0 || // usa < 0 si permites 0%
+      porcentaje > 100
+    ) {
+      throw new Error(
+        `La fila ${indiceEncabezados + index + 2} contiene datos incompletos o un porcentaje inválido.`
+      );
+    }
+
+    // Opcional: limitar a 2 decimales (o 4 si necesitas más precisión)
+    const porcentajeNormalizado = Math.round(porcentaje * 100) / 100;
+
+    return {
+      numEmpleado,
+      nomEmpleado,
+      nombrePensionado,
+      curp,
+      rfc,
+      porcentaje: porcentajeNormalizado,
+    };
+  });
 
       if (pensionados.length === 0) throw new Error('El archivo no contiene pensionados para cargar.');
 
